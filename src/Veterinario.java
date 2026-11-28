@@ -1,13 +1,14 @@
+/*
+ * Archivo Veterinario.java
+ * Práctica 2. Gestión de una clínica veterinaria
+ */
+
 import java.io.Serializable;
-import java.time.LocalTime;
 
 /**
  * Representa un veterinario de la clínica con su especialidad y su agenda.
  */
 public class Veterinario implements Serializable {
-
-    private static final LocalTime APERTURA_CLINICA = LocalTime.of(9, 0);
-    private static final LocalTime CIERRE_CLINICA = LocalTime.of(20, 0);
 
     private String codigo;
     private String nombre;
@@ -39,7 +40,7 @@ public class Veterinario implements Serializable {
         this.codigo = codigo;
         this.nombre = nombre;
         this.especialidad = especialidad;
-        this.agenda = new Agenda(APERTURA_CLINICA, CIERRE_CLINICA);
+        this.agenda = new Agenda(Clinica.APERTURA, Clinica.CIERRE);
     }
 
     /**
