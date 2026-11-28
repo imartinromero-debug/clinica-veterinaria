@@ -4,6 +4,7 @@
  */
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 
@@ -226,6 +227,176 @@ public class Clinica {
     }
 
     /**
+     * Programa una cita veterinaria verificando pertenencia a la clínica,
+     * normas de programación y disponibilidad en la agenda del veterinario.
+     * Si algo falla, lanza ClinicaException (o ArgumentoException si un argumento
+     * es nulo) y la clínica no cambia.
+     *
+     * @param cita Cita que se desea programar.
+     * @param ahora Fecha y hora actuales.
+     * @throws ArgumentoException Si cita o ahora son nulos.
+     * @throws ClinicaException Si incumple alguna norma o no hay disponibilidad.
+     */
+    public void programar(CitaVeterinaria cita, LocalDateTime ahora)
+            throws ArgumentoException, ClinicaException {
+        if (cita == null) {
+            throw new ArgumentoException("La cita no puede ser nula.");
+        }
+        if (ahora == null) {
+            throw new ArgumentoException(
+                    "La fecha y hora actuales no pueden ser nulas.");
+        }
+        if (cita.getResultado() != null) {
+            throw new ClinicaException("La cita ya está terminada.");
+        }
+
+        Veterinario vet = buscarVeterinario(cita.getVeterinario().getCodigo());
+        if (vet != cita.getVeterinario()) {
+            throw new ClinicaException(
+                    "El veterinario no pertenece a la clínica.");
+        }
+        Mascota mascota = buscarMascota(cita.getMascota().getId());
+        if (mascota != cita.getMascota()) {
+            throw new ClinicaException(
+                    "La mascota no está dada de alta en la clínica.");
+        }
+
+        cita.comprobarNormas(ahora);
+        try {
+            vet.getAgenda().reservar(cita);
+        } catch (ArgumentoException e) {
+            throw new ClinicaException(e.getMessage());
+        }
+    }
+
+    /**
+     * Cancela una cita pendiente antes de que empiece, pasándola al historial.
+     *
+     * @param codigoVet Código del veterinario.
+     * @param idMascota Identificador de la mascota.
+     * @param fecha Fecha de la cita.
+     * @param ahora Fecha y hora actuales.
+     * @return La cita cancelada.
+     * @throws ArgumentoException Si algún argumento es nulo o vacío.
+     * @throws ClinicaException Si no existe la cita o ya ha empezado.
+     */
+    public CitaVeterinaria cancelar(String codigoVet, String idMascota,
+                                    LocalDate fecha, LocalDateTime ahora)
+            throws ArgumentoException, ClinicaException {
+        CitaVeterinaria cv = obtenerCitaPendiente(
+                codigoVet, idMascota, fecha, ahora);
+
+        if (!ahoraEsAnteriorACita(ahora, cv)) {
+            throw new ClinicaException(
+                    "No se puede cancelar una cita que ya ha empezado.");
+        }
+
+        cv.terminar(Resultado.CANCELADA, "");
+        cv.getVeterinario().getAgenda().cancelar(idMascota, fecha);
+        historial.add(cv);
+        return cv;
+    }
+
+    /**
+     * Marca una cita como atendida una vez iniciada, guarda sus notas y la pasa
+     * al historial.
+     *
+     * @param codigoVet Código del veterinario.
+     * @param idMascota Identificador de la mascota.
+     * @param fecha Fecha de la cita.
+     * @param notas Notas clínicas (pueden estar vacías).
+     * @param ahora Fecha y hora actuales.
+     * @return La cita atendida.
+     * @throws ArgumentoException Si algún argumento es nulo o vacío.
+     * @throws ClinicaException Si no existe la cita o aún no ha empezado.
+     */
+    public CitaVeterinaria atender(String codigoVet, String idMascota,
+                                   LocalDate fecha, String notas,
+                                   LocalDateTime ahora)
+            throws ArgumentoException, ClinicaException {
+        if (notas == null) {
+            throw new ArgumentoException("Las notas no pueden ser nulas.");
+        }
+        CitaVeterinaria cv = obtenerCitaPendiente(
+                codigoVet, idMascota, fecha, ahora);
+
+        if (ahoraEsAnteriorACita(ahora, cv)) {
+            throw new ClinicaException(
+                    "Solo se puede atender una cita que ya ha empezado.");
+        }
+
+        cv.terminar(Resultado.ATENDIDA, notas);
+        cv.getVeterinario().getAgenda().cancelar(idMascota, fecha);
+        historial.add(cv);
+        return cv;
+    }
+
+    /**
+     * Marca una cita como no presentada una vez llegada su hora de inicio.
+     *
+     * @param codigoVet Código del veterinario.
+     * @param idMascota Identificador de la mascota.
+     * @param fecha Fecha de la cita.
+     * @param ahora Fecha y hora actuales.
+     * @return La cita marcada como no presentada.
+     * @throws ArgumentoException Si algún argumento es nulo o vacío.
+     * @throws ClinicaException Si no existe la cita o aún no ha empezado.
+     */
+    public CitaVeterinaria noPresentado(String codigoVet, String idMascota,
+                                        LocalDate fecha, LocalDateTime ahora)
+            throws ArgumentoException, ClinicaException {
+        CitaVeterinaria cv = obtenerCitaPendiente(
+                codigoVet, idMascota, fecha, ahora);
+
+        if (ahoraEsAnteriorACita(ahora, cv)) {
+            throw new ClinicaException(
+                    "Solo se puede marcar no presentada cuando la cita ya ha empezado.");
+        }
+
+        cv.terminar(Resultado.NO_PRESENTADO, "");
+        cv.getVeterinario().getAgenda().cancelar(idMascota, fecha);
+        historial.add(cv);
+        return cv;
+    }
+
+    private CitaVeterinaria obtenerCitaPendiente(String codigoVet,
+                                                 String idMascota,
+                                                 LocalDate fecha,
+                                                 LocalDateTime ahora)
+            throws ArgumentoException, ClinicaException {
+        if (codigoVet == null || codigoVet.isBlank()) {
+            throw new ArgumentoException(
+                    "El código del veterinario no puede ser nulo ni vacío.");
+        }
+        if (idMascota == null || idMascota.isBlank()) {
+            throw new ArgumentoException(
+                    "El identificador de la mascota no puede ser nulo ni vacío.");
+        }
+        if (fecha == null) {
+            throw new ArgumentoException("La fecha no puede ser nula.");
+        }
+        if (ahora == null) {
+            throw new ArgumentoException(
+                    "La fecha y hora actuales no pueden ser nulas.");
+        }
+
+        Veterinario vet = buscarVeterinario(codigoVet);
+        if (vet == null) {
+            throw new ClinicaException(
+                    "No existe un veterinario con código " + codigoVet + ".");
+        }
+        if (!vet.getAgenda().tieneCita(idMascota, fecha)) {
+            throw new ClinicaException(
+                    "No existe esa cita pendiente para el veterinario y mascota indicados.");
+        }
+        Cita c = vet.getAgenda().getCitaDe(idMascota, fecha);
+        if (!(c instanceof CitaVeterinaria)) {
+            throw new ClinicaException("La cita encontrada no es veterinaria.");
+        }
+        return (CitaVeterinaria) c;
+    }
+
+    /**
      * Da formato en euros a una cantidad expresada en céntimos (1250 -> "12,50 €").
      *
      * @param centimos Importe en céntimos.
@@ -237,5 +408,43 @@ public class Clinica {
             return String.format("-%d,%02d €", positivo / 100, positivo % 100);
         }
         return String.format("%d,%02d €", centimos / 100, centimos % 100);
+    }
+
+    private int numeroFecha(LocalDate fecha) {
+        int dia = Integer.parseInt(String.format("%1$td", fecha));
+        int mes = Integer.parseInt(String.format("%1$tm", fecha));
+        int anno = Integer.parseInt(String.format("%1$tY", fecha));
+        return anno * 10000 + mes * 100 + dia;
+    }
+
+    private int minutosHora(LocalTime hora) {
+        String texto = hora.toString();
+        int h = Integer.parseInt(texto.substring(0, 2));
+        int m = Integer.parseInt(texto.substring(3, 5));
+        return h * 60 + m;
+    }
+
+    private boolean ahoraEsAnteriorACita(LocalDateTime ahora,
+                                         CitaVeterinaria cita) {
+        String textoAhora = ahora.toString();
+        int annoA = Integer.parseInt(textoAhora.substring(0, 4));
+        int mesA = Integer.parseInt(textoAhora.substring(5, 7));
+        int diaA = Integer.parseInt(textoAhora.substring(8, 10));
+        int horaA = Integer.parseInt(textoAhora.substring(11, 13));
+        int minA = Integer.parseInt(textoAhora.substring(14, 16));
+
+        int fechaAhora = annoA * 10000 + mesA * 100 + diaA;
+        int minutosAhora = horaA * 60 + minA;
+
+        int fechaCita = numeroFecha(cita.getFecha());
+        int minutosCita = minutosHora(cita.getInicio());
+
+        if (fechaAhora < fechaCita) {
+            return true;
+        }
+        if (fechaAhora > fechaCita) {
+            return false;
+        }
+        return minutosAhora < minutosCita;
     }
 }
