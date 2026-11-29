@@ -1,6 +1,6 @@
 /*
  * Archivo Main.java
- * Práctica 2. Gestión de una clínica veterinaria — Pruebas de Hito 1, 2 y 3 (parte 1)
+ * Práctica 2. Gestión de una clínica veterinaria — Pruebas completas de Hito 1, 2 y 3
  */
 
 import java.time.LocalDate;
@@ -22,6 +22,8 @@ void main() {
         probarAltasBusquedasYCopiasClinica();
         probarProgramarEnClinica();
         probarVeterinarioConPrimerHueco();
+        probarDesenlacesYLimitesHorarios();
+        probarConsultasYEscenarioApartado7();
     } catch (Exception e) {
         comprobar(false, "Excepción inesperada en las pruebas: "
                 + e.getMessage());
@@ -499,4 +501,156 @@ void probarVeterinarioConPrimerHueco()
     comprobar(clinica.veterinarioConPrimerHueco(
                     Especialidad.GENERAL, lunes, 700) == null,
             "veterinarioConPrimerHueco devuelve null si la duración supera la jornada");
+}
+
+void probarDesenlacesYLimitesHorarios()
+        throws ArgumentoException, ClinicaException {
+    IO.println("\n=== 10. CLINICA: DESENLACES Y LÍMITES HORARIOS ===");
+
+    Clinica clinica = crearClinicaBase();
+    Veterinario v1 = clinica.buscarVeterinario("V1");
+    Mascota toby = clinica.buscarMascota("M001");
+    Mascota misi = clinica.buscarMascota("M002");
+    Mascota luna = clinica.buscarMascota("M004");
+
+    LocalDateTime viernes16 = LocalDateTime.of(2026, 10, 16, 10, 0);
+    LocalDate lunes = LocalDate.of(2026, 10, 19);
+
+    clinica.programar(new Consulta(
+            toby, v1, lunes, LocalTime.of(9, 0), "Control"), viernes16);
+    clinica.programar(new Consulta(
+            misi, v1, lunes, LocalTime.of(10, 0), "Vacuna"), viernes16);
+    clinica.programar(new Consulta(
+            luna, v1, lunes, LocalTime.of(11, 0), "Oídos"), viernes16);
+
+    try {
+        clinica.atender("V1", "M001", lunes, "Antes de hora",
+                LocalDateTime.of(2026, 10, 19, 8, 59));
+        comprobar(false, "atender antes de empezar debe lanzar ClinicaException");
+    } catch (ClinicaException e) {
+        comprobar(v1.getAgenda().tieneCita("M001", lunes),
+                "atender a las 08:59 falla y mantiene la cita pendiente");
+    }
+
+    try {
+        clinica.noPresentado("V1", "M001", lunes,
+                LocalDateTime.of(2026, 10, 19, 8, 59));
+        comprobar(false, "noPresentado antes de empezar debe lanzar ClinicaException");
+    } catch (ClinicaException e) {
+        comprobar(v1.getAgenda().tieneCita("M001", lunes),
+                "noPresentado a las 08:59 falla y mantiene la cita pendiente");
+    }
+
+    try {
+        clinica.cancelar("V1", "M001", lunes,
+                LocalDateTime.of(2026, 10, 19, 9, 0));
+        comprobar(false, "cancelar en el minuto exacto de inicio debe fallar");
+    } catch (ClinicaException e) {
+        comprobar(v1.getAgenda().tieneCita("M001", lunes),
+                "cancelar a las 09:00 (ya iniciada) falla y mantiene la cita pendiente");
+    }
+
+    CitaVeterinaria atendida = clinica.atender("v1", "m001", lunes, "",
+            LocalDateTime.of(2026, 10, 19, 9, 0));
+    comprobar(atendida.getResultado() == Resultado.ATENDIDA
+                    && atendida.ingreso() == 3500
+                    && !v1.getAgenda().tieneCita("M001", lunes),
+            "atender a las 09:00 con notas vacías pasa al historial y cobra 3500");
+
+    CitaVeterinaria cancelada = clinica.cancelar("V1", "M002", lunes,
+            LocalDateTime.of(2026, 10, 19, 9, 59));
+    comprobar(cancelada.getResultado() == Resultado.CANCELADA
+                    && cancelada.ingreso() == 0
+                    && !v1.getAgenda().tieneCita("M002", lunes),
+            "cancelar a las 09:59 (antes de 10:00) pasa al historial con ingreso 0");
+
+    CitaVeterinaria ausente = clinica.noPresentado("V1", "M004", lunes,
+            LocalDateTime.of(2026, 10, 19, 11, 0));
+    comprobar(ausente.getResultado() == Resultado.NO_PRESENTADO
+                    && ausente.ingreso() == 0
+                    && clinica.getHistorial().size() == 3,
+            "noPresentado a las 11:00 pasa al historial con ingreso 0 (3 en historial)");
+}
+
+void probarConsultasYEscenarioApartado7()
+        throws ArgumentoException, ClinicaException {
+    IO.println("\n=== 11. CONSULTAS Y ESCENARIO COMPLETO DEL APARTADO 7 ===");
+
+    Clinica clinica = crearClinicaBase();
+    Veterinario v1 = clinica.buscarVeterinario("V1");
+    Veterinario v2 = clinica.buscarVeterinario("V2");
+    Veterinario v3 = clinica.buscarVeterinario("V3");
+    Mascota toby = clinica.buscarMascota("M001");
+    Mascota misi = clinica.buscarMascota("M002");
+    Mascota kiwi = clinica.buscarMascota("M003");
+    Mascota luna = clinica.buscarMascota("M004");
+
+    LocalDateTime viernes16 = LocalDateTime.of(2026, 10, 16, 10, 0);
+    clinica.programar(new Consulta(toby, v1, LocalDate.of(2026, 10, 19),
+            LocalTime.of(9, 0), "cojera"), viernes16);
+    clinica.programar(new Consulta(kiwi, v3, LocalDate.of(2026, 10, 19),
+            LocalTime.of(10, 0), "revisión anual"), viernes16);
+    clinica.programar(new Cirugia(toby, v2, LocalDate.of(2026, 10, 20),
+            LocalTime.of(9, 0), 120, "extirpación de un quiste"), viernes16);
+    clinica.programar(new Consulta(luna, v1, LocalDate.of(2026, 10, 21),
+            LocalTime.of(11, 0), "vómitos"), viernes16);
+    clinica.programar(new Consulta(misi, v1, LocalDate.of(2026, 10, 22),
+            LocalTime.of(12, 0), "pérdida de apetito"), viernes16);
+
+    ArrayList<CitaVeterinaria> semana = clinica.citasEntre(
+            LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25));
+    comprobar(semana.size() == 5
+                    && semana.get(0).getMascota() == toby
+                    && semana.get(4).getMascota() == misi,
+            "citasEntre reúne y ordena las 5 citas pendientes de los veterinarios");
+
+    ArrayList<CitaVeterinaria> deToby = clinica.citasDe("m001");
+    comprobar(deToby.size() == 2
+                    && deToby.get(0).getFecha().equals(LocalDate.of(2026, 10, 19))
+                    && deToby.get(1).getFecha().equals(LocalDate.of(2026, 10, 20)),
+            "citasDe ignora mayúsculas y devuelve las 2 citas pendientes de Toby");
+
+    CitaVeterinaria c5 = clinica.cancelar("V1", "M002",
+            LocalDate.of(2026, 10, 22),
+            LocalDateTime.of(2026, 10, 21, 9, 0));
+
+    LocalDateTime viernes23 = LocalDateTime.of(2026, 10, 23, 9, 0);
+    CitaVeterinaria c1 = clinica.atender("V1", "M001",
+            LocalDate.of(2026, 10, 19), "Esguince leve, reposo", viernes23);
+    CitaVeterinaria c2 = clinica.atender("V3", "M003",
+            LocalDate.of(2026, 10, 19), "Sano", viernes23);
+    CitaVeterinaria c3 = clinica.atender("V2", "M001",
+            LocalDate.of(2026, 10, 20), "Sin complicaciones", viernes23);
+    CitaVeterinaria c4 = clinica.noPresentado("V1", "M004",
+            LocalDate.of(2026, 10, 21), viernes23);
+
+    clinica.programar(new Consulta(toby, v1, LocalDate.of(2026, 10, 26),
+            LocalTime.of(9, 0), "Revisión esguince"), viernes23);
+
+    comprobar(clinica.citasEntre(
+                    LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25)).size() == 0
+                    && clinica.citasDe("M001").size() == 1,
+            "Tras cerrar la semana quedan 0 pendientes en ella y 1 de Toby el 26/10");
+
+    ArrayList<CitaVeterinaria> histSemana = clinica.historialEntre(
+            LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25));
+    ArrayList<CitaVeterinaria> copiaHistorial = clinica.getHistorial();
+    copiaHistorial.clear();
+
+    int ingresos = c1.ingreso() + c2.ingreso() + c3.ingreso()
+            + c4.ingreso() + c5.ingreso();
+    comprobar(histSemana.size() == 5
+                    && clinica.getHistorial().size() == 5
+                    && ingresos == 29200
+                    && Clinica.euros(ingresos).equals("292,00 €"),
+            "historialEntre, getHistorial (copia) e ingresos semanales (292,00 €)");
+
+    Consulta antigua = new Consulta(toby, v1, LocalDate.of(2026, 10, 1),
+            LocalTime.of(9, 0), "Vacuna anual");
+    antigua.terminar(Resultado.ATENDIDA, "Correcta");
+    clinica.addHistorial(antigua);
+    comprobar(clinica.getHistorial().size() == 6
+                    && clinica.historialEntre(
+                    LocalDate.of(2026, 10, 19), LocalDate.of(2026, 10, 25)).size() == 5,
+            "addHistorial añade cita terminada y historialEntre filtra por fechas");
 }
