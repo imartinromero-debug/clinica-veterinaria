@@ -397,6 +397,136 @@ public class Clinica {
     }
 
     /**
+     * Busca el veterinario capacitado que ofrece el hueco más temprano en una fecha.
+     *
+     * @param e Especialidad exigida.
+     * @param fecha Fecha deseada.
+     * @param duracion Duración requerida en minutos.
+     * @return Veterinario con el hueco más temprano, o null si es domingo o no hay hueco.
+     * @throws ArgumentoException Si algún argumento es nulo o la duración no es positiva.
+     */
+    public Veterinario veterinarioConPrimerHueco(Especialidad e,
+                                                 LocalDate fecha, int duracion)
+            throws ArgumentoException {
+        if (e == null) {
+            throw new ArgumentoException("La especialidad no puede ser nula.");
+        }
+        if (fecha == null) {
+            throw new ArgumentoException("La fecha no puede ser nula.");
+        }
+        if (duracion <= 0) {
+            throw new ArgumentoException("La duración debe ser positiva.");
+        }
+        if (!abre(fecha)) {
+            return null;
+        }
+
+        Veterinario elegido = null;
+        int mejorMinuto = -1;
+        for (Veterinario v : veterinarios) {
+            if (v.puedeAtender(e) && v.getAgenda().hayHueco(fecha, duracion)) {
+                LocalTime hora = v.getAgenda().primerHueco(fecha, duracion);
+                int minHora = minutosHora(hora);
+                if (elegido == null || minHora < mejorMinuto) {
+                    mejorMinuto = minHora;
+                    elegido = v;
+                }
+            }
+        }
+        return elegido;
+    }
+
+    /**
+     * Devuelve todas las citas pendientes de todos los veterinarios entre dos fechas.
+     *
+     * @param desde Fecha inicial (incluida).
+     * @param hasta Fecha final (incluida).
+     * @return Lista nueva ordenada con las citas pendientes del periodo.
+     * @throws ArgumentoException Si las fechas son nulas o desde es posterior a hasta.
+     */
+    public ArrayList<CitaVeterinaria> citasEntre(LocalDate desde, LocalDate hasta)
+            throws ArgumentoException {
+        if (desde == null || hasta == null) {
+            throw new ArgumentoException("Las fechas no pueden ser nulas.");
+        }
+        if (numeroFecha(desde) > numeroFecha(hasta)) {
+            throw new ArgumentoException(
+                    "La fecha inicial no puede ser posterior a la final.");
+        }
+
+        ArrayList<CitaVeterinaria> resultado = new ArrayList<>();
+        for (Veterinario v : veterinarios) {
+            ArrayList<Cita> deVet = v.getAgenda().getCitasEntre(desde, hasta);
+            for (Cita c : deVet) {
+                if (c instanceof CitaVeterinaria) {
+                    insertarOrdenada(resultado, (CitaVeterinaria) c);
+                }
+            }
+        }
+        return resultado;
+    }
+
+    /**
+     * Devuelve todas las citas pendientes de una mascota en la clínica.
+     *
+     * @param idMascota Identificador de la mascota.
+     * @return Lista nueva ordenada con sus citas pendientes.
+     * @throws ArgumentoException Si el identificador es nulo o vacío.
+     */
+    public ArrayList<CitaVeterinaria> citasDe(String idMascota)
+            throws ArgumentoException {
+        if (idMascota == null || idMascota.isBlank()) {
+            throw new ArgumentoException(
+                    "El identificador de la mascota no puede ser nulo ni vacío.");
+        }
+
+        ArrayList<CitaVeterinaria> resultado = new ArrayList<>();
+        for (Veterinario v : veterinarios) {
+            Agenda ag = v.getAgenda();
+            for (int i = 0; i < ag.getNumCitas(); i++) {
+                Cita c = ag.getCitaEn(i);
+                if (c.getCliente().equalsIgnoreCase(idMascota)
+                        && c instanceof CitaVeterinaria) {
+                    insertarOrdenada(resultado, (CitaVeterinaria) c);
+                }
+            }
+        }
+        return resultado;
+    }
+
+    /**
+     * Devuelve las citas del historial cuya fecha está en el periodo indicado,
+     * ambas fechas incluidas.
+     *
+     * @param desde Fecha inicial.
+     * @param hasta Fecha final.
+     * @return Lista nueva con las citas del historial en ese periodo.
+     * @throws ArgumentoException Si alguna fecha es nula o desde es posterior a hasta.
+     */
+    public ArrayList<CitaVeterinaria> historialEntre(LocalDate desde,
+                                                     LocalDate hasta)
+            throws ArgumentoException {
+        if (desde == null || hasta == null) {
+            throw new ArgumentoException("Las fechas no pueden ser nulas.");
+        }
+        int numDesde = numeroFecha(desde);
+        int numHasta = numeroFecha(hasta);
+        if (numDesde > numHasta) {
+            throw new ArgumentoException(
+                    "La fecha inicial no puede ser posterior a la final.");
+        }
+
+        ArrayList<CitaVeterinaria> resultado = new ArrayList<>();
+        for (CitaVeterinaria c : historial) {
+            int numCita = numeroFecha(c.getFecha());
+            if (numCita >= numDesde && numCita <= numHasta) {
+                resultado.add(c);
+            }
+        }
+        return resultado;
+    }
+
+    /**
      * Da formato en euros a una cantidad expresada en céntimos (1250 -> "12,50 €").
      *
      * @param centimos Importe en céntimos.
@@ -446,5 +576,26 @@ public class Clinica {
             return false;
         }
         return minutosAhora < minutosCita;
+    }
+
+    private void insertarOrdenada(ArrayList<CitaVeterinaria> lista,
+                                  CitaVeterinaria nueva) {
+        int fechaNueva = numeroFecha(nueva.getFecha());
+        int inicioNuevo = minutosHora(nueva.getInicio());
+
+        int pos = 0;
+        while (pos < lista.size()) {
+            CitaVeterinaria actual = lista.get(pos);
+            int fechaActual = numeroFecha(actual.getFecha());
+            if (fechaActual > fechaNueva) {
+                break;
+            }
+            if (fechaActual == fechaNueva
+                    && minutosHora(actual.getInicio()) > inicioNuevo) {
+                break;
+            }
+            pos++;
+        }
+        lista.add(pos, nueva);
     }
 }
